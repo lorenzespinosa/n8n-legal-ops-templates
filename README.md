@@ -1,18 +1,53 @@
 # n8n-legal-ops-templates
 
-> Fictional-data examples for legal-operations handoffs. The historical templates in `workflows/` are not deployment-ready. The separately tested client-intake sandbox lives in `runtime/demo/`; see `docs/case-study.md` for evidence and limits.
+Fictional-data n8n examples for law-firm operations handoffs: client intake, missed-call follow-up, billing sync and case routing. It holds two different things:
 
-**Tested sandbox:** n8n 2.37.10, digest-pinned, local mocks | **Historical templates:** examples, not runtime-accepted | **License:** MIT
+- `runtime/demo/`: a small client-intake sandbox, tested on a pinned n8n version against local mock services, with a recorded reviewer approval step.
+- `workflows/`: four older template files kept for reading only. They are not deployment-ready and do not enforce approval.
 
-> **Safety note:** This repository is not legal advice or a production integration. The historical intake graph queues a review request but does not require approval before its CRM node. Do not activate the historical templates with real records or connect live services on the strength of this README. The tested sandbox uses fictional records, a test-simulated reviewer action, and a mock CRM.
+This is not legal advice and not a production integration.
 
----
+## Who it is for
 
-## Tested client-intake sandbox
+Legal operations staff and n8n builders who want to see how an intake handoff can be staged, held for a reviewer decision, and only then delivered to a CRM, and how that can be tested without real records or live accounts.
 
-The new implementation has separate `intake-stage`, `reviewer-decision`, and `approved-delivery` n8n graphs. Intake validates and stages a fictional record; a separately recorded, **test-simulated** reviewer decision must authorize delivery. The mock CRM counts write attempts and committed effects independently. On pinned n8n 2.37.10, five case groups passed: the unapproved and rejected paths made zero CRM attempts; approved delivery made one attempt and one committed effect; the pre-commit failure/retry case made two attempts and one effect. These are local engineering results, not a client outcome or a production guarantee.
+## What is implemented and what is not
 
-From the repository root, with Docker running and the pinned image already cached:
+Implemented and tested (fictional data, local mocks only):
+
+- The sandbox splits intake into three n8n workflows: `intake-stage`, `reviewer-decision` and `approved-delivery`. Intake validates and stages a fictional record. Delivery needs a recorded reviewer decision.
+- The mock CRM counts write attempts and committed writes. On pinned n8n 2.37.10, five case groups passed: the unapproved and rejected paths made zero CRM attempts; approved delivery made one attempt and one committed write; the failure and retry case made two attempts and one committed write.
+- The reviewer action in those runs is simulated by the test, not made by a person.
+- These are local engineering results, not a client outcome or a production guarantee. Limits are listed in `docs/case-study.md` and `docs/evidence-summary.md`.
+
+Not implemented, and why the old templates must not be used as is:
+
+- `client-intake-pipeline.json` queues a review request but nothing reads the decision, so the graph goes on to its CRM node without approval. An unpublished prior local diagnostic observed this original intake webhook returning HTTP 400 on the pinned n8n; the public attachments do not independently reproduce that observation. Only a narrowly adapted local copy reached HTTP 202, and it exposed an ungated mock CRM write in the committed baseline.
+- `missed-call-recovery.json` flows from its review queue node directly to an OpenPhone SMS send, with no approval check. Some failure paths end without an audit log entry. Do not connect it to a real messaging account.
+- `billing-sync.json` sends records with a missing matter ID or non-positive hours to a review queue, but does not detect duplicate matter IDs and is not idempotent. Do not use it for live billing.
+- `case-routing.json` writes a review request, but no node reads an approval before assignment and notification.
+- The template files use real service URLs with placeholder IDs and no credentials. Importing and configuring them can make external calls.
+- Consent checks, data custody rules, and recovery from untested failure modes are not supplied for any real system.
+
+## Prerequisites
+
+- To run the offline tests: Node.js 24 (the version used here)
+- For the sandbox runs: Docker, and the digest-pinned image `n8nio/n8n@sha256:307d6065be25619aa24cfc63a7c2f04ca56d084a08c05c8e9f189a89f353b1ec` already cached locally. The scripts never pull images; they stop if the image is missing
+- No accounts, keys or `.env` file are needed
+
+## Quick start
+
+Run the offline tests (this command was run and needs no Docker):
+
+```bash
+git clone https://github.com/lorenzespinosa/n8n-legal-ops-templates.git
+cd n8n-legal-ops-templates
+node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs
+```
+
+Expected result: 116 tests, 115 passing and 1 skipped (it needs the pinned image).
+
+Run the sandbox (not run here, because the pinned image was not cached on the test machine):
 
 ```bash
 ./runtime/run-gated-demo.sh
@@ -20,169 +55,48 @@ From the repository root, with Docker running and the pinned image already cache
 node runtime/scripts/final-evidence.mjs verify runtime/evidence/final-evidence-log.json
 ```
 
-The clean rerun is **verification-only**: it compares a new test run against the accepted record and discards its candidate. It does not rewrite the committed evidence or the buyer documents. `./runtime/run-final-evidence.sh` is a separate, explicit republishing action; a new accepted record would require the case study and excerpt to be reviewed and realigned. Read `runtime/README.md`, `docs/case-study.md`, and `docs/evidence-summary.md` before using any result. Automated approvals are simulated reviewer input; proof reuse after a privileged reset, disk-backed fictional mock state, and untested failure modes are disclosed in the case study. No external service or live account is contacted by the sandbox.
+The clean rerun only compares a new run with the accepted record and throws its result away. `./runtime/run-final-evidence.sh` is a separate step that rewrites the published evidence; after that the case study must be reviewed again. Read `runtime/README.md` before running anything.
 
-## Historical template index — inspection only
+## Template files
 
-The four original JSON files under `workflows/` are preserved for inspection. They contain real external-service URLs with placeholder identifiers and missing credential bindings; importing and configuring them can attempt external calls. They have not been accepted as working, approval-gated deployments on the pinned runtime. An unpublished prior local diagnostic observed the original intake webhook returning HTTP 400 on pinned n8n; the public attachments do not independently reproduce that observation. Only a narrowly adapted local runtime copy reached HTTP 202 and exposed an ungated mock CRM write in the committed baseline. Do not mistake the historical files for the tested three-graph sandbox.
+| File | Trigger | What the graph attempts |
+|---|---|---|
+| `workflows/client-intake-pipeline.json` | `POST intake-webhook` | Validate fields, normalize the phone number, look for duplicates in Airtable, classify the case type, queue a review request, create a Lawmatics CRM contact, alert Slack |
+| `workflows/missed-call-recovery.json` | `POST missed-call-webhook` | Read the caller, classify intent, write a review queue row, send an SMS through OpenPhone |
+| `workflows/billing-sync.json` | Weekdays at 06:00 | Read unbilled time from Filevine, queue bad records for review, create Clio entries, log to Airtable, alert Slack |
+| `workflows/case-routing.json` | `POST case-routing-webhook` | Classify case type and urgency, queue a review request, sketch attorney assignment and Slack notice |
 
-## What it does
+Each template uses HTTP Header Auth credentials, one per service. Sample payloads are in `payloads/` and use the fictional firm "Greenfield & Associates". Make and Zapier notes are in `docs/`.
 
-Historical n8n examples for common law-firm operations:
+## Safe use
 
-- **Client intake pipeline** — webhook capture → validate → classify → route to CRM
-- **Missed call recovery** — OpenPhone webhook → AI classify → SMS follow-up
-- **Billing sync** — case management → billing system with conflict detection and a manual-review queue
-- **Case routing** — AI-powered case type classification → attorney assignment
+- Keep real client names, matter details, credentials and contact data out of this repository and the sandbox.
+- Do not import or activate the template files in a live environment.
+- Before adapting any pattern, design and test approval, consent, idempotency, failure recovery and data custody for that system, with a person responsible for each.
+- A structural check such as [n8n-lint](https://github.com/lorenzespinosa/n8n-lint) is not proof of a working approval gate, valid credentials or safe deployment.
+- Have a qualified person review any messaging or client-contact rules.
 
-The historical examples refer to [n8n-error-handling-pattern](https://github.com/lorenzespinosa/n8n-error-handling-pattern). Inspect each graph and its error paths independently before adapting it.
+## Running tests
 
-## Historical conceptual architecture (not an approval-gated implementation)
+```bash
+# Offline tests, no Docker needed
+node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs
 
-This diagram sketches the older single-graph flow. It is **not** the tested sandbox's three-graph architecture; the old path to CRM does not wait for an approval decision.
-
-```mermaid
-flowchart LR
-    subgraph Capture
-        A1[OpenPhone webhook] --> V
-        A2[Web form webhook] --> V
-        A3[Referral email] --> V
-    end
-
-    V{Validate} -->|pass| S[Airtable staging]
-    V -->|fail| REJ[Reject + log]
-
-    S --> AI[AI Enrichment]
-    AI --> R{Route}
-    R -->|new lead| CRM[CRM create]
-    R -->|existing| CM[Case management update]
-    R -->|urgent| ALERT[Slack alert]
-
-    CRM --> LOG[Audit log]
-    CM --> LOG
-    ALERT --> LOG
-    REJ --> LOG
+# All tests, including the Docker runs (needs the cached pinned image)
+node --test runtime/tests/
 ```
 
-## Original workflow files
+Without the pinned image, the Docker tests (`*.e2e.test.mjs`, `launcher-deadline`, `launcher-teardown-publication`, `launcher-lifecycle`, `gated-launcher-lifecycle`, `runtime-workflow`) fail or stop early. CI runs the offline tests and checks every JSON file on each push and pull request.
 
-Four historical JSON examples live in `workflows/`. They are not self-contained deployments: external-service URLs are real, while identifiers and credential bindings are placeholders. Approval and error behavior must be audited rather than inferred from sticky notes or generic retry settings. For a measured client-intake gate, use the separate local sandbox above.
+## Related projects
 
----
-
-### 1. Client Intake Pipeline — `client-intake-pipeline.json`
-
-- **What it does:** Captures an intake form submission, validates required
-  fields, normalizes the phone to E.164, deduplicates against existing
-  contacts, runs AI case-type classification, and queues a review request. The
-  queue has no approval consumer in this repository; the graph proceeds toward
-  its CRM node without a recorded reviewer decision. Do not deploy this file.
-- **Trigger:** Webhook (`POST` to path `intake-webhook`).
-- **Key nodes:** Webhook · Code (validate/normalize) · IF (dedupe + routing) ·
-  HTTP Request (Airtable dedupe lookup, AI classify, review-queue write,
-  Lawmatics CRM create, Slack alert) · Respond to Webhook.
-- **Credentials (by type):** HTTP Header Auth — one credential per downstream
-  service (Airtable, the AI provider, Slack, Lawmatics/your CRM).
-- **Sample payload:** `payloads/intake-new-lead.json`.
-
-### 2. Missed Call Recovery — `missed-call-recovery.json`
-
-- **What the historical graph attempts:** Receives an OpenPhone missed-call
-  webhook, extracts caller info, runs AI intent classification, and writes to a
-  review queue. If configured and activated, that queue node flows directly to
-  an OpenPhone SMS-send request; there is **no approval consumer or condition**
-  between them. This is not safe to use for real messaging. Failure paths and
-  non-missed calls can terminate without an audit-log write.
-- **Trigger:** Webhook (`POST` to path `missed-call-webhook`).
-- **Key nodes:** Webhook · Code (extract/classify prep) · IF (call-type
-  routing) · HTTP Request (AI classify, Airtable review queue + logging,
-  OpenPhone SMS send).
-- **Credentials (by type):** HTTP Header Auth — for the AI provider, Airtable,
-  and OpenPhone.
-- **Sample payload:** `payloads/missed-call-webhook.json`.
-- **Note:** The historical graph does **not** implement SMS approval. Do not
-  connect it to a real messaging account. Any adapted send path needs its own
-  tested authorization and independent review of applicable consent rules.
-
-### 3. Billing Sync — `billing-sync.json`
-
-- **What the historical graph attempts:** On a weekday schedule, pulls
-  unbilled time, maps records, and queues entries with missing matter IDs or
-  non-positive hours for manual review and a Slack alert. Other records can
-  proceed to the Clio request. The executable check does **not** detect
-  duplicate matter IDs or guarantee idempotency; do not use it for live billing.
-- **Trigger:** Schedule (cron `0 6 * * 1-5` — 06:00, Mon–Fri).
-- **Key nodes:** Schedule Trigger · Code (transform/batch) · IF (conflict
-  split) · HTTP Request (Filevine fetch, Clio create, Airtable conflict queue +
-  audit log, Slack alert).
-- **Credentials (by type):** HTTP Header Auth — for the case management API
-  (e.g. Filevine), the billing API (e.g. Clio), Airtable, and Slack.
-- **Sample payload:** `payloads/billing-sync-batch.json`.
-
-### 4. Case Routing — `case-routing.json`
-
-- **What it illustrates:** Validates an inbound case webhook, runs AI case-type
-  classification plus an urgency score, queues a review request, then sketches
-  assignment and notification paths. A queue write alone is not proof that a
-  human approval gates those paths; this graph was not accepted as a tested
-  approval-gated deployment.
-- **Trigger:** Webhook (`POST` to path `case-routing-webhook`).
-- **Key nodes:** Webhook · Code (validate, build assignment) · IF / Switch
-  (route by `case_type`) · HTTP Request (AI classify, Airtable review queue +
-  audit log, attorney-assignment writes, Slack notify) · Respond to Webhook.
-- **Credentials (by type):** HTTP Header Auth — for the AI provider, Airtable,
-  your assignment system, and Slack.
-- **Sample payload:** `payloads/case-routing-result.json`.
-
-> Bundled sample payloads use the fictional firm "Greenfield & Associates".
-> Keep real client names, matter details, credentials, and contact data out of
-> this repository and the local demo.
-
-## How to inspect safely
-
-1. Read the [case study](docs/case-study.md) and [runtime guide](runtime/README.md) for the tested, fictional client-intake sandbox. Run its local acceptance suite only with the cached pinned image and no real records or accounts.
-2. Treat `workflows/` as historical source. Review each JSON graph and its external endpoints offline; the old client-intake file's review queue does not prevent the CRM path. Do not import or activate these examples in a live environment.
-3. [n8n-lint](https://github.com/lorenzespinosa/n8n-lint) can help inspect workflow JSON, but a structural lint result is not proof of a runtime approval gate, valid credentials, reliable retry behavior, or safe deployment.
-4. Before adapting any pattern for a real system, design and test its authorization, consent, idempotency, failure recovery, data custody, and human operating procedure for that system. None of those production checks is supplied by this demo.
-
-## Multi-Platform
-
-| Platform | Coverage |
-|----------|---------|
-| n8n | Historical JSON examples for inspection; separate locally tested intake sandbox |
-| Make | `docs/make-equivalent.md` — conceptual rebuild guide |
-| Zapier | `docs/zapier-equivalent.md` — conceptual rebuild guide |
-
-## Results and limits
-
-This repository contains counted **mock** CRM attempts/effects and test verdicts, not measured savings, intake-time reduction, billing accuracy, or a live client outcome. See [evidence summary](docs/evidence-summary.md) for the actual local counts and limitations.
-
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md). Keep real client data out of contributions. Changes to the tested sandbox must preserve and re-test its recorded approval boundary; the historical templates are not certified as human-gated.
+- [n8n-error-handling-pattern](https://github.com/lorenzespinosa/n8n-error-handling-pattern): retry, fallback and dead-letter examples. Not imported by these files.
+- [n8n-ai-agent-delegator](https://github.com/lorenzespinosa/n8n-ai-agent-delegator): a separate routing example. Not integrated here.
 
 ## License
 
-[MIT](./LICENSE) © 2025 Lorenz Espinosa
+MIT, see [LICENSE](LICENSE).
 
----
+## Need this built and supported?
 
-## Quick start for the fictional sandbox
-
-Read `docs/case-study.md`, then run `./runtime/run-gated-demo.sh` from a local checkout with Docker running and the pinned n8n image cached. This runs only against fictional local mocks and removes its owned containers after the tests. The historical `workflows/` files are not the tested implementation.
-
-## Related Projects
-
-- [n8n-error-handling-pattern](https://github.com/lorenzespinosa/n8n-error-handling-pattern) — Reference patterns for designing error handling; not imported by the historical JSON files
-- [n8n-ai-agent-delegator](https://github.com/lorenzespinosa/n8n-ai-agent-delegator) — Separate experimental project; no integration with these historical templates is verified here
-
----
-
-<!-- hire-cta -->
-## Built by Lorenz Espinosa
-
-I help teams connect the tools they already use, with validation, review points, documentation, and support. The case study above is a fictional-data engineering test, not a client's results. For a first inquiry, send a general description of the process and tools; please omit client names and confidential details.
-
-**Want something like this built for your team?**
-
-[![See more work](https://img.shields.io/badge/See%20more%20work-0d1117?style=flat-square&logo=github&logoColor=7aa2f7)](https://github.com/lorenzespinosa) &nbsp;[![Start a project](https://img.shields.io/badge/Start%20a%20project%20%E2%86%92-0d1117?style=for-the-badge&logo=gmail&logoColor=9ece6a)](mailto:renzespinosa13@gmail.com?subject=Automation%20project%20inquiry&body=Hi%20Lorenz%2C%0A%0AGoal%3A%0ASystems%2Ftools%20involved%3A%0ATimeline%3A%0A) &nbsp;[![Connect on LinkedIn](https://img.shields.io/badge/Connect-0d1117?style=flat-square&logo=linkedin&logoColor=7aa2f7)](https://www.linkedin.com/in/lorenz-leslie-espinosa/)
+I set up and support automations like this for teams. See [lorenzespinosa.com](https://lorenzespinosa.com/).

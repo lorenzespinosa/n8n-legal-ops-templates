@@ -6,6 +6,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+- CI job that runs the offline Node tests.
+
+### Changed
+- README reorganized: who it is for, what is implemented and what is not, prerequisites, a quick start that was run, safe use and how to run tests.
+
 ## [0.1.0] - 2024-11-01
 
 ### Added
