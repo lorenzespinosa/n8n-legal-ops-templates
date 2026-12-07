@@ -1,0 +1,22 @@
+name: Offline tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # Tests that need Docker and the pinned n8n image are left out on purpose.
+      - name: Run offline tests
+        run: >-
+          node --test
+          runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs
