@@ -1,11 +1,12 @@
 # n8n-legal-ops-templates
 
-Fictional-data n8n examples for law-firm operations handoffs: client intake, missed-call follow-up, billing sync and case routing. It holds two different things:
+Putting a request in a review queue doesn't mean the workflow waits for approval. This local n8n demo separates intake, the reviewer's decision and delivery to a mock CRM.
 
-- `runtime/demo/`: a small client-intake sandbox, tested on a pinned n8n version against local mock services, with a recorded reviewer approval step.
-- `workflows/`: four older template files kept for reading only. They are not deployment-ready and do not enforce approval.
+In the recorded tests, a request without approval never reached the mock CRM. In a second test, I simulated a failure before saving an approved request. One deliberate retry left a single saved record across two attempts. The data is fictional and the tests simulate the reviewer.
 
-This is not legal advice and not a production integration.
+[Read the walkthrough](docs/case-study.md) · [See the recorded results](docs/evidence-summary.md#per-case-counted-results) · [Inspect the demo](runtime/demo/)
+
+The older files in `workflows/` are for reading only. They do not enforce approval. This is not legal advice or a production integration.
 
 ## Who it is for
 
@@ -97,6 +98,6 @@ Without the pinned image, the Docker tests (`*.e2e.test.mjs`, `launcher-deadline
 
 MIT, see [LICENSE](LICENSE).
 
-## Need this built and supported?
+## Implementation and support
 
-I set up and support automations like this for teams. See [lorenzespinosa.com](https://lorenzespinosa.com/).
+[Discuss a similar workflow](https://lorenzespinosa.com/#final-h). Please leave out client names, matter details and confidential information.
