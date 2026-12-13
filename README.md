@@ -38,17 +38,26 @@ Not implemented, and why the old templates must not be used as is:
 
 ## Quick start
 
-Run the offline tests (this command was run and needs no Docker):
+**Can a batch balance and still need review?** Run these [offline checks](examples/README.md) with Node.js 24. No Docker or accounts needed.
+
+```sh
+node examples/check-billing.mjs examples/repeated-matter.json
+node examples/check-billing.mjs payloads/billing-sync-batch.json
+```
+
+The first batch adds up, but row 2 repeats the ID from row 1. It exits `1` so you can compare the rows before billing. The second passes both rows and exits `0`. Neither command submits records or runs the billing workflow.
+
+Run the billing tests and the offline runtime checks from this checkout:
 
 ```bash
 git clone https://github.com/lorenzespinosa/n8n-legal-ops-templates.git
 cd n8n-legal-ops-templates
-node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs
+node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs examples/check-billing.test.mjs
 ```
 
-Expected result: 116 tests, 115 passing and 1 skipped (it needs the pinned image).
+The billing tests need no Docker. One runtime check skips if Docker or the pinned image is unavailable. Check the skipped count before treating the run as complete.
 
-Run the sandbox (not run here, because the pinned image was not cached on the test machine):
+To run the separate sandbox with the cached image:
 
 ```bash
 ./runtime/run-gated-demo.sh
@@ -80,11 +89,11 @@ Each template uses HTTP Header Auth credentials, one per service. Sample payload
 ## Running tests
 
 ```bash
-# Offline tests, no Docker needed
-node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post-ambiguity.test.mjs runtime/tests/body-bridge.test.mjs runtime/tests/case-study-contract.test.mjs runtime/tests/deadline-watchdog.test.mjs runtime/tests/evidence-manifest.test.mjs runtime/tests/final-evidence.test.mjs runtime/tests/gated-mock-contracts.test.mjs runtime/tests/gated-workflows.test.mjs runtime/tests/launcher-cleanup.test.mjs runtime/tests/mock-contracts.test.mjs runtime/tests/provenance.test.mjs runtime/tests/public-guidance-contract.test.mjs runtime/tests/release-attachments.test.mjs
+# Billing preflight only, no Docker needed
+node --test examples/check-billing.test.mjs
 
-# All tests, including the Docker runs (needs the cached pinned image)
-node --test runtime/tests/
+# Billing and all runtime tests, including Docker (needs the cached image)
+node --test examples/check-billing.test.mjs runtime/tests/
 ```
 
 Without the pinned image, the Docker tests (`*.e2e.test.mjs`, `launcher-deadline`, `launcher-teardown-publication`, `launcher-lifecycle`, `gated-launcher-lifecycle`, `runtime-workflow`) fail or stop early. CI runs the offline tests and checks every JSON file on each push and pull request.
@@ -100,4 +109,4 @@ MIT, see [LICENSE](LICENSE).
 
 ## Implementation and support
 
-[Discuss a similar workflow](https://lorenzespinosa.com/#final-h). Please leave out client names, matter details and confidential information.
+[Discuss a similar workflow](https://lorenzespinosa.com/#contact). Please leave out client names, matter details and confidential information.
