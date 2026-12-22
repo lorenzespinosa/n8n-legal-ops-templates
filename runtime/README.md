@@ -238,7 +238,10 @@ counted state):
   (n8n 2.37.10 exactly — the launcher asserts the version pin and fails closed on
   any drift).
 - **No image pull ever happens.** If the image is not cached, the launcher fails
-  closed instead of pulling.
+  closed instead of pulling. Download it once first:
+  `docker pull n8nio/n8n@sha256:307d6065be25619aa24cfc63a7c2f04ca56d084a08c05c8e9f189a89f353b1ec`
+- If the run stops at `n8n /healthz never became ready`, the Docker host may have
+  IPv6 turned off. See "If the sandbox stops" in the main README.
 - No real/external credentials, no `.env`, no external accounts. All data is the fictional
   Greenfield & Associates fixture. The single Compose network is
   `internal: true` with zero published ports — the audit suite runs from inside
