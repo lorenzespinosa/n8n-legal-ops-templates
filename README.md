@@ -33,7 +33,7 @@ Not implemented, and why the old templates must not be used as is:
 ## Prerequisites
 
 - To run the offline tests: Node.js 24 (the version used here)
-- For the sandbox runs: Docker, and the digest-pinned image `n8nio/n8n@sha256:307d6065be25619aa24cfc63a7c2f04ca56d084a08c05c8e9f189a89f353b1ec` already cached locally. The scripts never pull images; they stop if the image is missing
+- For the sandbox runs: Docker, and one download of the pinned n8n image (about 2.5 GB on disk). The scripts never download it themselves; they stop if it is missing. The command is in [Quick start](#quick-start)
 - No accounts, keys or `.env` file are needed
 
 ## Quick start
@@ -57,15 +57,32 @@ node --test runtime/tests/baseline-evidence.test.mjs runtime/tests/baseline-post
 
 The billing tests need no Docker. One runtime check skips if Docker or the pinned image is unavailable. Check the skipped count before treating the run as complete.
 
-To run the separate sandbox with the cached image:
+To run the separate sandbox, download the pinned image once, then start the demo. A run takes about two minutes and ends with `FULL-SUITE PASS: 5/5`:
 
 ```bash
+docker pull n8nio/n8n@sha256:307d6065be25619aa24cfc63a7c2f04ca56d084a08c05c8e9f189a89f353b1ec
 ./runtime/run-gated-demo.sh
+```
+
+To compare a new run with the accepted record and check the published evidence:
+
+```bash
 ./runtime/run-clean-rerun.sh
 node runtime/scripts/final-evidence.mjs verify runtime/evidence/final-evidence-log.json
 ```
 
 The clean rerun only compares a new run with the accepted record and throws its result away. `./runtime/run-final-evidence.sh` is a separate step that rewrites the published evidence; after that the case study must be reviewed again. Read `runtime/README.md` before running anything.
+
+### If the sandbox stops
+
+- **`pinned image ... not cached locally`**: run the `docker pull` command above, then try again.
+- **`n8n /healthz never became ready`**: your Docker host may have IPv6 turned off. n8n listens on an IPv6 address by default and cannot start without one. In `runtime/demo/docker-compose.yml`, add this line under `N8N_PORT`:
+
+  ```yaml
+        N8N_LISTEN_ADDRESS: "0.0.0.0"
+  ```
+
+  Keep this change local. The published evidence records the exact contents of that file, so the evidence tests report a difference until you undo it.
 
 ## Template files
 
