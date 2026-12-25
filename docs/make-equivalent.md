@@ -1,6 +1,6 @@
 # Rebuilding Legal-Ops Workflows in Make (Integromat)
 
-Conceptual design sketch only — no Make scenario has been built or tested here. The historical n8n files do **not** implement the approval gates sketched below. In every proposed two-scenario path, staging stops; a separately triggered, explicitly approved action is required before CRM, SMS, or assignment. Do not connect live accounts from this guide.
+Conceptual design sketch only — no Make scenario has been built or tested here. The n8n templates use a review form instead; the two-scenario approach below is a different design. In every proposed two-scenario path, staging stops; a separately triggered, explicitly approved action is required before CRM, SMS, or assignment. Do not connect live accounts from this guide.
 
 ---
 
@@ -59,7 +59,7 @@ Scenario B (SEPARATE approved-send proposal): trigger on recorded decision
 ### Make-Specific Notes
 
 - **Phone normalization**: Use Make's `replace()` and `if()` functions inline: `if(substring(phone; 1; 1) != "+"; concat("+1"; replace(phone; "/[^0-9]/g"; "")); phone)`.
-- **Human review gate design**: The SMS send belongs in a separate scenario after an explicit approval and consent check. The historical n8n graph instead connects its queue node directly to an SMS request; neither this Make sketch nor that graph proves a safe send path.
+- **Human review gate design**: The SMS send belongs in a separate scenario after an explicit approval and consent check. This sketch does not prove a safe send path.
 - **Deduplication**: Before writing to the review queue, add an HTTP GET to Airtable filtering by phone + last 24 hours to avoid duplicate SMS for repeated missed calls.
 
 ---
@@ -111,7 +111,7 @@ Scenario B (SEPARATE approved-assignment proposal): trigger on recorded decision
 ### Make-Specific Notes
 
 - **Router with Filters**: Each Router route gets a Filter condition on `case_type`. The last route uses "Fallback" (no filter) to catch anything that doesn't match.
-- **Human review gate design**: Staging stops before assignment; a separate scenario must verify approval before a downstream action. No Make implementation or historical n8n approval gate is claimed here.
+- **Human review gate design**: Staging stops before assignment; a separate scenario must verify approval before a downstream action. No Make implementation is claimed here.
 - **Slack notification**: After the Router branches converge (using a Merge or by placing Slack/audit after each branch), send a single Slack message. In Make, you may need to duplicate the Slack module on each branch since Make Routers don't reconverge natively.
 - **Error handling**: Each Filevine HTTP module should have an Error Handler that writes failures to an Airtable error log and sends a Slack alert.
 
@@ -139,4 +139,4 @@ Make doesn't have a built-in "wait for approval" step. The pattern is:
 1. **Scenario A** (trigger workflow) writes to an Airtable review queue and stops
 2. **Scenario B** (scheduled or Airtable webhook) polls for approved records and executes the downstream action
 
-This is a proposed two-scenario pattern to implement and test, not a deployed Make integration or a retroactive approval gate in the historical n8n templates.
+This is a proposed two-scenario pattern to implement and test, not a deployed Make integration.
