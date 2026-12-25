@@ -20,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Extract and validate case details\nconst input = $input.first().json;\nconst errors = [];\n\nif (!input.case_id && !input.matter_id) errors.push('Missing case/matter ID');\nif (!input.client) errors.push('Missing client name');\nif (!input.description && !input.case_type) errors.push('Missing case description or type');\n\n// Normalize phone if present\nlet phone = input.contact_phone || '';\nif (phone && !phone.startsWith('+')) {\n  phone = '+1' + phone.replace(/\\D/g, '');\n}\n\nreturn [{\n  json: {\n    valid: errors.length === 0,\n    errors,\n    case_id: input.case_id || input.matter_id || 'matter_' + Math.floor(Math.random() * 90000 + 10000),\n    client: input.client,\n    description: input.description || '',\n    existing_case_type: input.case_type || null,\n    contact_phone: phone,\n    contact_email: input.contact_email || '',\n    source: input.source || 'intake',\n    timestamp: new Date().toISOString(),\n    firm: 'Greenfield & Associates'\n  }\n}];"
+        "jsCode": "// Extract and validate case details\nconst event = $input.first().json;\nconst input = event.body ?? event; // the Webhook node puts the payload under body\nconst errors = [];\n\nconst caseId = input.case_id || input.matter_id;\nif (!caseId) errors.push('Missing case/matter ID');\n// The ID goes into a Slack message and a web address, so it must be plain\nelse if (!/^[\\w-]{1,64}$/.test(caseId)) errors.push('Case/matter ID may contain only letters, digits, _ and -');\nif (!input.client) errors.push('Missing client name');\nif (!input.description && !input.case_type) errors.push('Missing case description or type');\n\n// Normalize phone if present\nlet phone = input.contact_phone || '';\nif (phone && !phone.startsWith('+')) {\n  phone = '+1' + phone.replace(/\\D/g, '');\n}\n\nreturn [{\n  json: {\n    valid: errors.length === 0,\n    errors,\n    case_id: input.case_id || input.matter_id || 'matter_' + Math.floor(Math.random() * 90000 + 10000),\n    client: input.client,\n    description: input.description || '',\n    existing_case_type: input.case_type || null,\n    contact_phone: phone,\n    contact_email: input.contact_email || '',\n    source: input.source || 'intake',\n    timestamp: new Date().toISOString(),\n    firm: 'Greenfield & Associates'\n  }\n}];"
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000002",
       "name": "Extract Case Details",
@@ -105,7 +105,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Parse AI classification and prepare routing data\nconst caseData = $('Extract Case Details').first().json;\nconst aiResponse = $input.first().json;\n\nlet classification;\ntry {\n  const content = aiResponse.choices?.[0]?.message?.content || '{}';\n  classification = JSON.parse(content);\n} catch (e) {\n  classification = {\n    case_type: 'other',\n    confidence: 0,\n    urgency: 'medium',\n    urgency_score: 5,\n    reason: 'AI classification failed — manual routing required',\n    recommended_attorney: 'A. Chen'\n  };\n}\n\nreturn [{\n  json: {\n    ...caseData,\n    ai_classification: classification,\n    route_key: classification.case_type,\n    requires_human_review: true,\n    review_status: 'pending',\n    assignment_method: 'ai_recommended_human_approved'\n  }\n}];"
+        "jsCode": "// Parse AI classification and prepare routing data\nconst caseData = $('Extract Case Details').first().json;\nconst aiResponse = $input.first().json;\n\nlet classification;\ntry {\n  const content = aiResponse.choices?.[0]?.message?.content || '{}';\n  classification = JSON.parse(content);\n} catch (e) {\n  classification = {\n    case_type: 'other',\n    confidence: 0,\n    urgency: 'medium',\n    urgency_score: 5,\n    reason: 'AI classification failed — manual routing required',\n    recommended_attorney: 'A. Chen'\n  };\n}\n\n// The attorney comes from this list, not from the AI reply, so the reviewer\n// approves the assignment that will actually be made\nconst ROSTER = new Map([\n  ['personal_injury', 'J. Greenfield'],\n  ['dui_defense', 'S. Park'],\n  ['criminal_defense', 'M. Torres'],\n  ['other', 'A. Chen'],\n]);\nconst route_key = ROSTER.has(classification.case_type) ? classification.case_type : 'other';\nconst assigned_attorney = ROSTER.get(route_key);\n\n// Escape text so the reviewer sees it exactly as written\nconst esc = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst review_summary = [\n  `<b>Case:</b> ${esc(caseData.case_id)} (${esc(caseData.client)})`,\n  `<b>Description:</b> ${esc(caseData.description)}`,\n  `<b>Type:</b> ${esc(route_key)}, urgency ${esc(classification.urgency)}`,\n  `<b>Assign to:</b> ${esc(assigned_attorney)}`,\n  `<b>AI reason:</b> ${esc(classification.reason)}`,\n].join('<br>');\n\nreturn [{\n  json: {\n    ...caseData,\n    ai_classification: classification,\n    route_key,\n    assigned_attorney,\n    review_summary,\n    requires_human_review: true,\n    review_status: 'pending',\n    assignment_method: 'ai_recommended_human_approved'\n  }\n}];"
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000006",
       "name": "Parse Classification",
@@ -124,7 +124,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ fields: { CaseID: $json.case_id, Client: $json.client, CaseType: $json.ai_classification.case_type, Confidence: $json.ai_classification.confidence, Urgency: $json.ai_classification.urgency, UrgencyScore: $json.ai_classification.urgency_score, RecommendedAttorney: $json.ai_classification.recommended_attorney, Reason: $json.ai_classification.reason, Status: 'pending_review', CreatedAt: new Date().toISOString() } }) }}",
+        "jsonBody": "={{ JSON.stringify({ fields: { CaseID: $json.case_id, Client: $json.client, CaseType: $json.route_key, Confidence: $json.ai_classification.confidence, Urgency: $json.ai_classification.urgency, UrgencyScore: $json.ai_classification.urgency_score, RecommendedAttorney: $json.assigned_attorney, Reason: $json.ai_classification.reason, Status: 'pending_review', CreatedAt: new Date().toISOString() } }) }}",
         "options": {}
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000007",
@@ -145,39 +145,118 @@
         "rules": {
           "values": [
             {
-              "outputIndex": 0,
-              "value": "personal_injury"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-personal_injury",
+                    "leftValue": "={{ $('Parse Classification').first().json.route_key }}",
+                    "rightValue": "personal_injury",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "personal_injury"
             },
             {
-              "outputIndex": 1,
-              "value": "dui_defense"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-dui_defense",
+                    "leftValue": "={{ $('Parse Classification').first().json.route_key }}",
+                    "rightValue": "dui_defense",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "dui_defense"
             },
             {
-              "outputIndex": 2,
-              "value": "criminal_defense"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-criminal_defense",
+                    "leftValue": "={{ $('Parse Classification').first().json.route_key }}",
+                    "rightValue": "criminal_defense",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "criminal_defense"
             },
             {
-              "outputIndex": 3,
-              "value": "other"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "route-other",
+                    "leftValue": "={{ $('Parse Classification').first().json.route_key }}",
+                    "rightValue": "other",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "other"
             }
           ]
         },
-        "dataType": "string",
-        "value": "={{ $json.route_key }}"
+        "options": {}
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000008",
       "name": "Switch — Case Type",
       "type": "n8n-nodes-base.switch",
-      "typeVersion": 3,
+      "typeVersion": 3.2,
       "position": [
-        1540,
-        300
+        2420,
+        200
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.filevine.com/v2/projects/{{ $json.case_id }}/assignments",
+        "url": "={{ 'https://api.filevine.com/v2/projects/' + encodeURIComponent($('Parse Classification').first().json.case_id) + '/assignments' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -190,18 +269,18 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
+        2660,
         100
       ],
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "onError": "stopWorkflow"
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.filevine.com/v2/projects/{{ $json.case_id }}/assignments",
+        "url": "={{ 'https://api.filevine.com/v2/projects/' + encodeURIComponent($('Parse Classification').first().json.case_id) + '/assignments' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -214,18 +293,18 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
+        2660,
         280
       ],
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "onError": "stopWorkflow"
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.filevine.com/v2/projects/{{ $json.case_id }}/assignments",
+        "url": "={{ 'https://api.filevine.com/v2/projects/' + encodeURIComponent($('Parse Classification').first().json.case_id) + '/assignments' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -238,18 +317,18 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
+        2660,
         460
       ],
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "onError": "stopWorkflow"
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.filevine.com/v2/projects/{{ $json.case_id }}/assignments",
+        "url": "={{ 'https://api.filevine.com/v2/projects/' + encodeURIComponent($('Parse Classification').first().json.case_id) + '/assignments' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -262,13 +341,13 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
+        2660,
         640
       ],
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "onError": "stopWorkflow"
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -276,7 +355,7 @@
         "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ text: ':scales: Case Assigned — ' + $json.case_id + ' (' + $json.ai_classification.case_type + ') assigned to ' + $json.ai_classification.recommended_attorney + '. Urgency: ' + $json.ai_classification.urgency + '. Method: AI-recommended, human-approved.' }) }}",
+        "jsonBody": "={{ JSON.stringify({ text: ':scales: Case Assigned — ' + $('Parse Classification').first().json.case_id + ' (' + $('Parse Classification').first().json.route_key + ') assigned to ' + $('Parse Classification').first().json.assigned_attorney + '. Urgency: ' + $('Parse Classification').first().json.ai_classification.urgency + '. Method: AI-recommended, human-approved.' }) }}",
         "options": {}
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000013",
@@ -284,7 +363,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2020,
+        3120,
         360
       ],
       "retryOnFail": true,
@@ -300,7 +379,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ fields: { CaseID: $json.case_id, Client: $json.client, CaseType: $json.ai_classification.case_type, AssignedAttorney: $json.ai_classification.recommended_attorney, Confidence: $json.ai_classification.confidence, UrgencyScore: $json.ai_classification.urgency_score, AssignmentMethod: 'ai_recommended_human_approved', HumanReview: true, NotificationsSent: 'slack_attorney,slack_intake_channel', RoutedAt: new Date().toISOString() } }) }}",
+        "jsonBody": "={{ JSON.stringify({ fields: { CaseID: $('Parse Classification').first().json.case_id, Client: $('Parse Classification').first().json.client, CaseType: $('Parse Classification').first().json.route_key, AssignedAttorney: $('Parse Classification').first().json.assigned_attorney, Confidence: $('Parse Classification').first().json.ai_classification.confidence, UrgencyScore: $('Parse Classification').first().json.ai_classification.urgency_score, AssignmentMethod: 'ai_recommended_human_approved', HumanReview: true, ReviewedBy: ($('Wait — Assignment Decision').first().json.Reviewer || ''), Status: 'assigned', RoutedAt: new Date().toISOString() } }) }}",
         "options": {}
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000014",
@@ -308,7 +387,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2240,
+        2900,
         360
       ],
       "retryOnFail": true,
@@ -319,23 +398,143 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ status: 'routed', case_id: $json.case_id, case_type: $json.ai_classification.case_type, assigned_to: $json.ai_classification.recommended_attorney, human_review: true }) }}",
+        "responseBody": "={{ JSON.stringify({ status: 'pending_review', case_id: $('Parse Classification').first().json.case_id, case_type: $('Parse Classification').first().json.route_key, proposed_attorney: $('Parse Classification').first().json.assigned_attorney }) }}",
         "options": {
-          "responseCode": 200
+          "responseCode": 202
         }
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000015",
-      "name": "Respond — Routed",
+      "name": "Respond — Pending Review",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1,
       "position": [
-        2460,
-        360
+        1540,
+        300
       ]
     },
     {
       "parameters": {
-        "content": "## Historical Case Routing — Greenfield & Associates\n\nINSPECTION ONLY. This template queues a review request then routes toward attorney assignment; the graph does not consume an approved reviewer decision. The fictional roster is illustrative. No mandatory human gate is enforced, and this file is not a tested live assignment workflow."
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'Case ' + $('Parse Classification').first().json.case_id + ' is waiting for an assignment decision. Nobody is assigned without one. The request closes in 24 hours.' + ' Review: ' + $execution.resumeFormUrl }) }}",
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4ddd-eeee-000000000101",
+      "name": "Slack — Ask Assignment Reviewer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "onError": "stopWorkflow",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "incomingAuthentication": "basicAuth",
+        "formTitle": "Approve this assignment?",
+        "formDescription": "={{ $('Parse Classification').first().json.review_summary }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reviewer",
+              "placeholder": "Your name",
+              "requiredField": true
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 24,
+        "resumeUnit": "hours",
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4ddd-eeee-000000000102",
+      "name": "Wait — Assignment Decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        300
+      ],
+      "webhookId": "d4e5f6a7-4444-4ddd-eeee-000000000102"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "yes-check",
+              "leftValue": "={{ $json.Decision === 'Approve' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4ddd-eeee-000000000103",
+      "name": "IF Assignment Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/YOUR_BASE_ID/CaseRoutingAuditLog",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ fields: { CaseID: $('Parse Classification').first().json.case_id, Client: $('Parse Classification').first().json.client, CaseType: $('Parse Classification').first().json.route_key, HumanReview: true, ReviewedBy: ($('Wait — Assignment Decision').first().json.Reviewer || ''), Status: ($('Wait — Assignment Decision').first().json.Decision === 'Approve' ? 'assignment_failed_check_before_retry' : $('Wait — Assignment Decision').first().json.Decision === 'Reject' ? 'rejected' : 'review_timed_out'), RoutedAt: new Date().toISOString() } }) }}",
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4ddd-eeee-000000000104",
+      "name": "Audit Log — Not Assigned",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2900,
+        820
+      ],
+      "onError": "stopWorkflow",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "content": "## Case Routing — Greenfield & Associates\n\nExample with fictional data. AI suggests a case type, a fixed list gives the attorney, and a reviewer approves before anyone is assigned. Tested against local stand-ins for Filevine, Airtable, Slack and OpenAI, not against live accounts."
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000016",
       "name": "Sticky Note — Overview",
@@ -348,28 +547,28 @@
     },
     {
       "parameters": {
-        "content": "## WARNING — Assignment is not approval-gated\n\nAn Airtable queue write does not wait for a coordinator. No node reads an approve, override, or escalation decision before the Switch and assignment requests. Do not activate this graph with live case systems; a separate approved-delivery flow would have to be designed and tested."
+        "content": "## The approval step\n\nThe sender gets 202 pending_review right away. The workflow then stops at Wait — Assignment Decision. Slack gets a link to a form that asks for a login and shows the case and the attorney. Only Approve leads to an assignment. Reject, or no answer in 24 hours, assigns nobody and is logged."
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000017",
       "name": "Sticky Note — Human Review",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1280,
+        1740,
         80
       ]
     },
     {
       "parameters": {
-        "content": "## Historical Switch routing\n\nThe Switch branches by case_type toward the fictional attorney roster. This note does not establish an approval check, reliable notification, or an audit entry on every failure path. Inspect and test every branch before adapting any pattern; do not deploy this example as-is."
+        "content": "## After approval\n\nThe Switch sends the case to the attorney the reviewer saw. Each assignment is tried once; if Filevine reports an error it is logged, so check there before trying again. The reviewer cannot pick a different attorney on the form: reject, then assign by hand. The roster is fictional."
       },
       "id": "d4e5f6a7-4444-4ddd-eeee-000000000018",
       "name": "Sticky Note — Routing",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1740,
-        -60
+        2620,
+        -120
       ]
     }
   ],
@@ -440,7 +639,7 @@
       "main": [
         [
           {
-            "node": "Switch — Case Type",
+            "node": "Respond — Pending Review",
             "type": "main",
             "index": 0
           }
@@ -483,7 +682,14 @@
       "main": [
         [
           {
-            "node": "Slack Notification — Assignment",
+            "node": "Audit Log — Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Log — Not Assigned",
             "type": "main",
             "index": 0
           }
@@ -494,7 +700,14 @@
       "main": [
         [
           {
-            "node": "Slack Notification — Assignment",
+            "node": "Audit Log — Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Log — Not Assigned",
             "type": "main",
             "index": 0
           }
@@ -505,7 +718,14 @@
       "main": [
         [
           {
-            "node": "Slack Notification — Assignment",
+            "node": "Audit Log — Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Log — Not Assigned",
             "type": "main",
             "index": 0
           }
@@ -516,18 +736,14 @@
       "main": [
         [
           {
-            "node": "Slack Notification — Assignment",
+            "node": "Audit Log — Airtable",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Slack Notification — Assignment": {
-      "main": [
+        ],
         [
           {
-            "node": "Audit Log — Airtable",
+            "node": "Audit Log — Not Assigned",
             "type": "main",
             "index": 0
           }
@@ -538,7 +754,58 @@
       "main": [
         [
           {
-            "node": "Respond — Routed",
+            "node": "Slack Notification — Assignment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond — Pending Review": {
+      "main": [
+        [
+          {
+            "node": "Slack — Ask Assignment Reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack — Ask Assignment Reviewer": {
+      "main": [
+        [
+          {
+            "node": "Wait — Assignment Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait — Assignment Decision": {
+      "main": [
+        [
+          {
+            "node": "IF Assignment Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Assignment Approved": {
+      "main": [
+        [
+          {
+            "node": "Switch — Case Type",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Log — Not Assigned",
             "type": "main",
             "index": 0
           }

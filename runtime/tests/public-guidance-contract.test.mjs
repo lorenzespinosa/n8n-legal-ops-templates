@@ -32,30 +32,16 @@ test('the historical intake notes refuse the decorative CRM gate, and the source
     'an old affirmative claim without a warning must not pass the disclosure helper');
 });
 
-test('the historical missed-call notes disclose the direct, ungated SMS path', () => {
-  const graph = workflow('missed-call-recovery');
-  const review = note(graph, 'Sticky Note — Human Review');
-  const overview = note(graph, 'Sticky Note — Overview');
-  const outgoing = graph.connections['Human Review Gate — SMS Approval']?.main?.[0]?.map((edge) => edge.node) ?? [];
-  assert.deepEqual(outgoing, ['Send SMS Follow-up — OpenPhone']);
-  assert.match(overview, /not all audit-logged/i);
-  assert.ok(honestQueueWarning(review, /SMS|OpenPhone/i));
-  assert.match(review, /directly to Send SMS Follow-up/);
-  assert.match(note(graph, 'Sticky Note — Edge Cases'), /Unimplemented safeguards/);
-});
-
-test('the historical routing and billing notes distinguish queues from approvals and unimplemented duplicate checks', () => {
-  const route = workflow('case-routing');
-  const routeWarning = note(route, 'Sticky Note — Human Review');
-  assert.ok(honestQueueWarning(routeWarning, /assignment/i));
-  assert.match(routeWarning, /No node reads an approve/i);
+test('the approval templates say what was tested and what approval does not cover', () => {
+  for (const name of ['missed-call-recovery', 'case-routing', 'billing-sync']) {
+    assert.match(note(workflow(name), 'Sticky Note — Overview'), /local stand-ins.*not against live accounts/s, name);
+  }
+  const call = workflow('missed-call-recovery');
+  assert.match(note(call, 'Sticky Note — Human Review'), /Only Approve leads to Send SMS/);
+  assert.match(note(call, 'Sticky Note — Edge Cases'), /Approval is not consent/);
   const billing = workflow('billing-sync');
-  const overview = note(billing, 'Sticky Note — Overview');
-  const conflicts = note(billing, 'Sticky Note — Conflicts');
-  assert.match(overview, /does NOT compare duplicate matter IDs/i);
-  assert.match(conflicts, /does NOT detect duplicate matters/i);
-  assert.match(conflicts, /valid-record path can proceed toward Clio independently/i);
-  assert.match(note(billing, 'Sticky Note — Transformation'), /no SplitInBatches or Wait node/i);
+  assert.match(note(billing, 'Sticky Note — Conflicts'), /appears more than once goes to manual review/);
+  assert.match(note(billing, 'Sticky Note — Transformation'), /does not check Clio for entries posted on an earlier day/);
 });
 
 test('the companion guides stage and STOP before separate conceptual approval-triggered delivery', () => {
@@ -78,9 +64,10 @@ test('the public architecture and contribution guidance do not present historica
   const contributing = text('CONTRIBUTING.md');
   assert.match(architecture, /not an integrated, tested, or deployment-ready system/i);
   assert.match(architecture, /no approval consumer/i);
-  assert.match(architecture, /flows directly to an OpenPhone SMS-send request/i);
+  assert.match(architecture, /three templates stop at a review form/i);
+  assert.match(architecture, /not tested against live accounts/i);
   assert.match(contributing, /not production-ready templates/i);
-  assert.match(contributing.replace(/\*\*/g, ''), /do not enforce human approval/i);
+  assert.match(contributing.replace(/\*\*/g, ''), /client-intake graph does not enforce human approval/i);
   assert.doesNotMatch(architecture, /Every decision-making workflow includes a mandatory human review gate/);
   assert.doesNotMatch(contributing, /provides production-quality n8n workflow templates/);
 });

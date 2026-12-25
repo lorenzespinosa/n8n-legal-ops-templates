@@ -15,4 +15,4 @@ Use `-` instead of a filename to read JSON from standard input. The checker read
 
 Exit `0` means the checks passed, `1` means review the batch and `2` means check the command or input file. Row numbers start at 1. For example, `Row 2: duplicate matter_id. Compare with row 1.` identifies both rows without printing their contents.
 
-This demo cannot detect earlier submissions or enforce approval. It does not change the historical billing workflow. Do not use it for live billing.
+This demo cannot detect earlier submissions or enforce approval. It is separate from `workflows/billing-sync.json`, which has its own check for repeated rows. Do not use it for live billing.

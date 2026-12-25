@@ -1,10 +1,10 @@
-# Historical Legal-Ops Patterns — Not a Deployment Architecture
+# Legal-Ops Patterns — Not a Deployment Architecture
 
 ## Overview
 
-The four original `workflows/*.json` files are illustrative, importable historical examples, not an integrated, tested, or deployment-ready system. They contain real external-service hosts with placeholder identifiers and missing credential bindings; configuring them may make outbound calls. The separately tested fictional-data client-intake sandbox is under `runtime/demo/`. Do not connect the older files to live accounts or client records.
+The four `workflows/*.json` files are importable examples, not an integrated, tested, or deployment-ready system. They contain real external-service hosts with placeholder identifiers and missing credential bindings; configuring them may make outbound calls. Three of them wait for a reviewer before they act. The fourth, `client-intake-pipeline.json`, is the historical version and does not; its tested replacement is the fictional-data sandbox under `runtime/demo/`.
 
-The sketch below is conceptual only. It does **not** prove the historical graphs are connected, approval-gated, failure-safe, or fully audit-logged.
+The sketch below is conceptual only. It does **not** prove the templates are connected to each other, failure-safe, or fully audit-logged.
 
 ```
                     ┌──────────────┐
@@ -40,7 +40,7 @@ The sketch below is conceptual only. It does **not** prove the historical graphs
 
 ## Data Flow
 
-Some historical paths write to an Airtable queue, but that write is not a reviewer decision and does not prevent downstream CRM, SMS, or assignment attempts. The error-handler, dead-letter, and audit paths drawn below are design intentions, not acceptance-tested controls on every branch.
+A row in an Airtable queue is a record, not a reviewer decision. The decision is made on the review form described below. The error-handler, dead-letter, and audit paths drawn below are design intentions, not acceptance-tested controls on every branch.
 
 ```
 Source → Airtable (staging) → Destination
@@ -50,11 +50,9 @@ Source → Airtable (staging) → Destination
           Audit Log (PII masked)
 ```
 
-## Review boundary — what the historical graphs actually do
+## Review boundary — what each template does
 
 - **Client intake:** a queue write has no approval consumer; the CRM path can proceed without a recorded reviewer decision. An urgent Slack alert is not approval.
-- **Missed-call recovery:** the node named Human Review Gate flows directly to an OpenPhone SMS-send request. There is no enforced sign-off or consent check between those nodes.
-- **Case routing:** the queue does not block attorney-assignment requests until a reviewer decision is recorded.
-- **Billing sync:** the conflict predicate flags missing matter IDs and non-positive hours, not duplicate matters; valid-looking entries can proceed toward Clio independently of the conflict queue.
+- **Missed-call recovery, case routing and billing sync:** these three templates stop at a review form that asks for a login. Only the answer Approve leads to the text, the assignment or the Clio entries. Reject, or no answer within the time limit, does nothing and is logged. After an approval the action is tried once.
 
-Only the **separate fictional intake sandbox** in `runtime/demo/` has a counted, test-simulated reviewer-decision gate before a mock CRM write. It is not a live legal workflow or evidence that the other historical templates are safe. Do not activate those templates with real systems.
+The intake sandbox and the three templates were tested with fictional data, simulated reviewers and local stand-ins. They were not tested against live accounts. The templates do not check consent, opt-outs or what an earlier run already did in Clio or Filevine.
